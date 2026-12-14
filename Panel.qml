@@ -312,6 +312,32 @@ Panel {
     onTriggered: root.nowMs = Date.now()
   }
 
+  Timer {
+    id: listWatchdog
+    interval: 22000
+    running: listProc.running
+    onTriggered: {
+      if (listProc.running) {
+        listProc.running = false
+        root.loadingList = false
+        if (root.allTournaments.length === 0) root.errorMessage = strings.t("status.error")
+      }
+    }
+  }
+
+  Timer {
+    id: standingsWatchdog
+    interval: 22000
+    running: standingsProc.running
+    onTriggered: {
+      if (standingsProc.running) {
+        standingsProc.running = false
+        root.loadingStandings = false
+        if (!root.standingsData) root.errorMessage = strings.t("status.error")
+      }
+    }
+  }
+
   Process {
     id: listProc
     stdout: StdioCollector {

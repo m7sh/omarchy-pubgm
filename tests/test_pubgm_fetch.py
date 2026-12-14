@@ -285,6 +285,39 @@ class TestBoundedStreamingAndDeadline(unittest.TestCase):
         self.assertEqual(res["tournaments"], [])
         self.assertIn("deadline", res["error"].lower())
 
+    def test_wall_clock_watchdog_cancels_hung_urlopen(self) -> None:
+        def _hung_urlopen(_req, timeout=None):
+            time.sleep(2.0)
+            raise AssertionError("Should have been aborted by wall-clock watchdog")
+
+        start = time.monotonic()
+        with mock.patch.object(fetch.urllib.request, "urlopen", side_effect=_hung_urlopen):
+            with self.assertRaises(TimeoutError):
+                fetch.fetch_parsed_html("Main_Page", deadline_sec=0.05)
+        elapsed = time.monotonic() - start
+        self.assertLess(elapsed, 0.5)
+
+    def test_wall_clock_watchdog_cancels_trickling_read1(self) -> None:
+        class _TrickleResp:
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read1(self, _n: int = -1) -> bytes:
+                time.sleep(0.03)
+                return b"x"
+
+        start = time.monotonic()
+        with mock.patch.object(fetch.urllib.request, "urlopen", return_value=_TrickleResp()):
+            with self.assertRaises(TimeoutError):
+                fetch.fetch_parsed_html("Main_Page", deadline_sec=0.08)
+        elapsed = time.monotonic() - start
+        self.assertLess(elapsed, 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

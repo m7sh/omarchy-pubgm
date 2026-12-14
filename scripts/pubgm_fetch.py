@@ -8,7 +8,9 @@ import html as html_lib
 import json
 import os
 import re
+import signal
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -142,6 +144,10 @@ def record_network_ts(cdir: Path, ts: float) -> None:
         pass
 
 
+class _FetchDeadlineExceeded(Exception):
+    """Internal exception raised when the overall wall-clock deadline expires."""
+
+
 def _set_socket_timeout(resp: Any, seconds: float) -> None:
     """Best-effort tighten underlying socket timeout to match remaining deadline."""
     try:
@@ -150,6 +156,14 @@ def _set_socket_timeout(resp: Any, seconds: float) -> None:
             sock.settimeout(max(0.1, seconds))
     except Exception:
         pass
+
+
+def _read_single_chunk(resp: Any, max_bytes: int) -> bytes:
+    """Read at most one underlying socket buffer when read1 is available."""
+    read1 = getattr(resp, "read1", None)
+    if callable(read1):
+        return read1(max_bytes)
+    return resp.read(max_bytes)
 
 
 def read_bounded_response(
@@ -177,7 +191,7 @@ def read_bounded_response(
             raise TimeoutError("Fetch exceeded overall deadline")
         _set_socket_timeout(resp, min(HTTP_TIMEOUT_SEC, remaining_time))
 
-        chunk = resp.read(READ_CHUNK_BYTES)
+        chunk = _read_single_chunk(resp, READ_CHUNK_BYTES)
         if time.monotonic() > deadline:
             raise TimeoutError("Fetch exceeded overall deadline")
         if not chunk:
@@ -217,7 +231,26 @@ def read_bounded_response(
     return b"".join(decoded_chunks)
 
 
-def fetch_parsed_html(page: str) -> str:
+def run_with_wall_deadline(deadline_sec: float, fn: Any) -> Any:
+    """Execute fn under a hard wall-clock alarm watchdog on the main thread."""
+    if threading.current_thread() is not threading.main_thread():
+        return fn(time.monotonic() + deadline_sec)
+
+    def _on_alarm(_signum: int, _frame: Any) -> None:
+        raise _FetchDeadlineExceeded("Fetch exceeded overall deadline")
+
+    old_handler = signal.signal(signal.SIGALRM, _on_alarm)
+    signal.setitimer(signal.ITIMER_REAL, max(0.01, float(deadline_sec)))
+    try:
+        return fn(time.monotonic() + deadline_sec)
+    except _FetchDeadlineExceeded as exc:
+        raise TimeoutError("Fetch exceeded overall deadline") from exc
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old_handler)
+
+
+def fetch_parsed_html(page: str, deadline_sec: float = MAX_FETCH_DEADLINE_SEC) -> str:
     """Fetch parsed MediaWiki HTML from the fixed Liquipedia PUBG Mobile endpoint."""
     slug = validate_slug(page)
     query = urllib.parse.urlencode(
@@ -237,9 +270,12 @@ def fetch_parsed_html(page: str) -> str:
             "Accept": "application/json",
         },
     )
-    deadline = time.monotonic() + MAX_FETCH_DEADLINE_SEC
-    with urllib.request.urlopen(req, timeout=min(HTTP_TIMEOUT_SEC, MAX_FETCH_DEADLINE_SEC)) as resp:
-        raw = read_bounded_response(resp, deadline=deadline)
+
+    def _do_fetch(deadline: float) -> bytes:
+        with urllib.request.urlopen(req, timeout=min(HTTP_TIMEOUT_SEC, deadline_sec)) as resp:
+            return read_bounded_response(resp, deadline=deadline)
+
+    raw = run_with_wall_deadline(deadline_sec, _do_fetch)
     data = json.loads(raw.decode("utf-8", errors="replace"))
     if "error" in data:
         info = data["error"].get("info") if isinstance(data["error"], dict) else "API error"
