@@ -326,23 +326,23 @@ Panel {
         }
         try {
           var data = JSON.parse(raw)
-          if (Array.isArray(data.tournaments)) {
+          if (Array.isArray(data.tournaments) && (data.ok === true || root.allTournaments.length === 0)) {
             root.allTournaments = data.tournaments
             if (typeof data.fetchedAt === "number") root.lastFetchedAtSec = data.fetchedAt
-            if (data.error && root.allTournaments.length === 0) {
-              root.errorMessage = Model.sanitizePlain(data.error, 120)
+          }
+          if (data.error && root.allTournaments.length === 0) {
+            root.errorMessage = Model.sanitizePlain(data.error, 120)
+          }
+          var vis = root.filteredTournaments
+          if (vis.length > 0) {
+            var found = false
+            for (var i = 0; i < vis.length; ++i) {
+              if (vis[i].page === root.selectedPage) { found = true; break }
             }
-            var vis = root.filteredTournaments
-            if (vis.length > 0) {
-              var found = false
-              for (var i = 0; i < vis.length; ++i) {
-                if (vis[i].page === root.selectedPage) { found = true; break }
-              }
-              if (!found) {
-                root.selectTournament(Model.pickDefaultTournamentPage(vis, root.followedPages))
-              } else if (!root.standingsData && root.selectedPage !== "") {
-                root.fetchStandings(root.selectedPage, false)
-              }
+            if (!found) {
+              root.selectTournament(Model.pickDefaultTournamentPage(vis, root.followedPages))
+            } else if (!root.standingsData && root.selectedPage !== "") {
+              root.fetchStandings(root.selectedPage, false)
             }
           }
         } catch (e) {
@@ -368,14 +368,19 @@ Panel {
         }
         try {
           var data = JSON.parse(raw)
-          root.standingsData = data
-          if (typeof data.fetchedAt === "number") root.lastFetchedAtSec = data.fetchedAt
-          root.selectedStageIndex = Model.pickDefaultStageIndex(data.stages, data.defaultStageIndex)
-          if (data.error && (!data.stages || data.stages.length === 0)) {
+          var keepExisting = data.ok !== true && root.standingsData && root.standingsData.page === root.selectedPage
+          if (!keepExisting) {
+            root.standingsData = data
+            if (typeof data.fetchedAt === "number") root.lastFetchedAtSec = data.fetchedAt
+            root.selectedStageIndex = Model.pickDefaultStageIndex(data.stages, data.defaultStageIndex)
+          }
+          var hasContent = (root.standingsData && ((root.standingsData.stages && root.standingsData.stages.length > 0)
+            || (root.standingsData.participants && root.standingsData.participants.length > 0)))
+          if (data.error && !hasContent) {
             root.errorMessage = Model.sanitizePlain(data.error, 120)
           }
         } catch (e) {
-          root.errorMessage = strings.t("status.error")
+          if (!root.standingsData) root.errorMessage = strings.t("status.error")
         }
       }
     }

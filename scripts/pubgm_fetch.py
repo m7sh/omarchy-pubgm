@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import gzip
 import hashlib
 import html as html_lib
 import json
@@ -14,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -21,8 +21,11 @@ from typing import Any
 API_ENDPOINT = "https://liquipedia.net/pubgmobile/api.php"
 LIQUIPEDIA_ORIGIN = "https://liquipedia.net"
 USER_AGENT = "OmarchyPubgmPlugin/1.0 (https://omarchy.org; local desktop widget)"
-HTTP_TIMEOUT_SEC = 12
+HTTP_TIMEOUT_SEC = 10
+MAX_FETCH_DEADLINE_SEC = 18
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+MAX_DECODED_BYTES = 6 * 1024 * 1024
+READ_CHUNK_BYTES = 32768
 
 LIST_CACHE_TTL_SEC = 600
 STANDINGS_CACHE_TTL_SEC = 300
@@ -139,6 +142,81 @@ def record_network_ts(cdir: Path, ts: float) -> None:
         pass
 
 
+def _set_socket_timeout(resp: Any, seconds: float) -> None:
+    """Best-effort tighten underlying socket timeout to match remaining deadline."""
+    try:
+        sock = resp.fp.raw._sock
+        if sock is not None:
+            sock.settimeout(max(0.1, seconds))
+    except Exception:
+        pass
+
+
+def read_bounded_response(
+    resp: Any,
+    deadline: float,
+    max_wire_bytes: int = MAX_RESPONSE_BYTES,
+    max_decoded_bytes: int = MAX_DECODED_BYTES,
+) -> bytes:
+    """Stream response with compressed cap, decoded cap, and overall deadline."""
+    encoding = ""
+    try:
+        encoding = (resp.headers.get("Content-Encoding") or "").lower()
+    except Exception:
+        encoding = ""
+
+    wire_total = 0
+    decoded_total = 0
+    decoded_chunks: list[bytes] = []
+    decomp: Any = None
+    is_gzip: bool | None = True if "gzip" in encoding else None
+
+    while True:
+        remaining_time = deadline - time.monotonic()
+        if remaining_time <= 0:
+            raise TimeoutError("Fetch exceeded overall deadline")
+        _set_socket_timeout(resp, min(HTTP_TIMEOUT_SEC, remaining_time))
+
+        chunk = resp.read(READ_CHUNK_BYTES)
+        if time.monotonic() > deadline:
+            raise TimeoutError("Fetch exceeded overall deadline")
+        if not chunk:
+            break
+
+        wire_total += len(chunk)
+        if wire_total > max_wire_bytes:
+            raise ValueError("Compressed response exceeded maximum allowed size")
+
+        if is_gzip is None:
+            is_gzip = chunk[:2] == b"\x1f\x8b"
+
+        if is_gzip:
+            if decomp is None:
+                decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            remaining_decoded = max_decoded_bytes - decoded_total
+            part = decomp.decompress(chunk, max_length=remaining_decoded + 1)
+            if len(part) > remaining_decoded or (not decomp.eof and len(decomp.unconsumed_tail) > 0):
+                raise ValueError("Decoded response exceeded maximum allowed size")
+            if part:
+                decoded_total += len(part)
+                decoded_chunks.append(part)
+        else:
+            decoded_total += len(chunk)
+            if decoded_total > max_decoded_bytes:
+                raise ValueError("Decoded response exceeded maximum allowed size")
+            decoded_chunks.append(chunk)
+
+    if is_gzip and decomp is not None:
+        remaining_decoded = max_decoded_bytes - decoded_total
+        tail = decomp.flush(remaining_decoded + 1)
+        if len(tail) > remaining_decoded:
+            raise ValueError("Decoded response exceeded maximum allowed size")
+        if tail:
+            decoded_chunks.append(tail)
+
+    return b"".join(decoded_chunks)
+
+
 def fetch_parsed_html(page: str) -> str:
     """Fetch parsed MediaWiki HTML from the fixed Liquipedia PUBG Mobile endpoint."""
     slug = validate_slug(page)
@@ -159,21 +237,9 @@ def fetch_parsed_html(page: str) -> str:
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SEC) as resp:
-        chunks: list[bytes] = []
-        total = 0
-        while True:
-            chunk = resp.read(65536)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > MAX_RESPONSE_BYTES:
-                raise ValueError("Response exceeded maximum allowed size")
-            chunks.append(chunk)
-        raw = b"".join(chunks)
-        encoding = (resp.headers.get("Content-Encoding") or "").lower()
-        if "gzip" in encoding or raw[:2] == b"\x1f\x8b":
-            raw = gzip.decompress(raw)
+    deadline = time.monotonic() + MAX_FETCH_DEADLINE_SEC
+    with urllib.request.urlopen(req, timeout=min(HTTP_TIMEOUT_SEC, MAX_FETCH_DEADLINE_SEC)) as resp:
+        raw = read_bounded_response(resp, deadline=deadline)
     data = json.loads(raw.decode("utf-8", errors="replace"))
     if "error" in data:
         info = data["error"].get("info") if isinstance(data["error"], dict) else "API error"

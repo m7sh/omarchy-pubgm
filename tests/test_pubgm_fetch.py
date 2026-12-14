@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Unit and safety regression tests for pubgm_fetch.py."""
 
+import gzip
+import io
 import sys
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import pubgm_fetch as fetch
@@ -218,6 +222,68 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(st["participants"][0]["roster"][1]["role"], "Coach")
         self.assertEqual(st["participants"][1]["team"], "Indonesia")
         self.assertTrue(st["participants"][1]["icon"].endswith("Flag_of_Indonesia_4_by_3.png"))
+
+
+class _FakeResp:
+    def __init__(self, payload: bytes, encoding: str = "", slow_delay: float = 0.0) -> None:
+        self._buf = io.BytesIO(payload)
+        self.headers = {"Content-Encoding": encoding} if encoding else {}
+        self._slow_delay = slow_delay
+
+    def read(self, size: int = -1) -> bytes:
+        if self._slow_delay > 0:
+            time.sleep(self._slow_delay)
+        return self._buf.read(size)
+
+
+class TestBoundedStreamingAndDeadline(unittest.TestCase):
+    def test_streaming_gzip_valid(self) -> None:
+        raw = b'{"parse":{"text":{"*":"<div>ok</div>"}}}'
+        compressed = gzip.compress(raw)
+        resp = _FakeResp(compressed, encoding="gzip")
+        out = fetch.read_bounded_response(
+            resp, deadline=time.monotonic() + 5.0, max_wire_bytes=1024, max_decoded_bytes=1024
+        )
+        self.assertEqual(out, raw)
+
+    def test_streaming_gzip_bomb_hits_decoded_cap(self) -> None:
+        # 128 KB of zeros compresses tiny (~200 bytes) but exceeds 4096 decoded cap
+        compressed = gzip.compress(b"A" * (128 * 1024))
+        self.assertLess(len(compressed), 1024)
+        resp = _FakeResp(compressed, encoding="gzip")
+        with self.assertRaises(ValueError):
+            fetch.read_bounded_response(
+                resp, deadline=time.monotonic() + 5.0, max_wire_bytes=4096, max_decoded_bytes=4096
+            )
+
+    def test_wire_size_cap_enforced(self) -> None:
+        resp = _FakeResp(b"X" * 2048)
+        with self.assertRaises(ValueError):
+            fetch.read_bounded_response(
+                resp, deadline=time.monotonic() + 5.0, max_wire_bytes=512, max_decoded_bytes=4096
+            )
+
+    def test_plain_decoded_size_cap_enforced(self) -> None:
+        resp = _FakeResp(b"X" * 2048)
+        with self.assertRaises(ValueError):
+            fetch.read_bounded_response(
+                resp, deadline=time.monotonic() + 5.0, max_wire_bytes=4096, max_decoded_bytes=512
+            )
+
+    def test_overall_deadline_stops_trickling_response(self) -> None:
+        resp = _FakeResp(b"X" * 100, slow_delay=0.05)
+        with self.assertRaises(TimeoutError):
+            fetch.read_bounded_response(
+                resp, deadline=time.monotonic() + 0.01, max_wire_bytes=4096, max_decoded_bytes=4096
+            )
+
+    def test_cmd_list_recovers_cleanly_on_deadline(self) -> None:
+        with mock.patch.object(fetch, "read_cache", return_value=None), \
+             mock.patch.object(fetch, "fetch_parsed_html", side_effect=TimeoutError("Fetch exceeded overall deadline")):
+            res = fetch.cmd_list(force=True)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["tournaments"], [])
+        self.assertIn("deadline", res["error"].lower())
 
 
 if __name__ == "__main__":
