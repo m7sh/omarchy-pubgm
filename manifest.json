@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "mush.pubgm",
+  "name": "PUBG Mobile Esports",
+  "version": "1.0.0",
+  "author": "mush",
+  "license": "MIT",
+  "description": "Ongoing global PUBG Mobile tournament points tables, stage rankings, and followed event alerts via Liquipedia.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "PUBGM Standings",
+    "description": "Track ongoing global PUBG Mobile tournaments, points tables, and star tournaments to follow live activity.",
+    "category": "Info",
+    "aliases": [
+      "pubg",
+      "pubgm",
+      "bgmi",
+      "esports",
+      "tournaments",
+      "standings"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "autoRefresh": true,
+      "refreshMinutes": 15,
+      "minTier": "All Tiers",
+      "includeBgmi": true,
+      "maxRows": 16
+    },
+    "schema": [
+      {
+        "key": "autoRefresh",
+        "type": "boolean",
+        "label": "Background check for starred events",
+        "description": "Periodically refresh tournament status from Liquipedia over HTTPS only while you have starred events.",
+        "defaultValue": true
+      },
+      {
+        "key": "refreshMinutes",
+        "type": "integer",
+        "label": "Refresh interval (minutes)",
+        "description": "How often to check starred tournaments when background refresh is enabled.",
+        "min": 5,
+        "max": 120,
+        "step": 5,
+        "defaultValue": 15
+      },
+      {
+        "key": "minTier",
+        "type": "enum",
+        "label": "Minimum tournament tier",
+        "description": "Filter which Liquipedia tournament tiers appear in the panel.",
+        "options": [
+          "All Tiers",
+          "B-Tier & Above",
+          "A-Tier & Above",
+          "S-Tier Only"
+        ],
+        "defaultValue": "All Tiers"
+      },
+      {
+        "key": "includeBgmi",
+        "type": "boolean",
+        "label": "Include BGMI tournaments",
+        "description": "Show Battlegrounds Mobile India (BGMI) events alongside global PUBG Mobile tournaments.",
+        "defaultValue": true
+      },
+      {
+        "key": "maxRows",
+        "type": "integer",
+        "label": "Maximum table rows",
+        "description": "Maximum number of ranked teams displayed per stage table.",
+        "min": 8,
+        "max": 32,
+        "step": 4,
+        "defaultValue": 16
+      }
+    ]
+  }
+}

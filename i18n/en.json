@@ -1,0 +1,58 @@
+{
+  "title": "PUBG Mobile Esports",
+  "tooltip.none": "PUBG Mobile Tournaments",
+  "tooltip.following": {
+    "one": "Following %1 tournament",
+    "other": "Following %1 tournaments"
+  },
+  "tooltip.followingLive": {
+    "one": "%1 followed tournament live",
+    "other": "%1 followed tournaments live"
+  },
+  "phase.all": "All",
+  "phase.followed": "Starred",
+  "phase.ongoing": "Live",
+  "phase.upcoming": "Upcoming",
+  "phase.completed": "Recent",
+  "starred.count": "%1 starred",
+  "col.rank": "#",
+  "col.team": "TEAM",
+  "col.mp": "MP",
+  "col.wwcd": "WWCD",
+  "col.place": "PLC",
+  "col.elim": "ELM",
+  "col.pts": "PTS",
+  "section.standings": "STANDINGS",
+  "section.participants": "PARTICIPANTS",
+  "section.awaitingScores": "AWAITING SCORES",
+  "section.lineup": "LINEUP",
+  "section.members": {
+    "one": "%1 MEMBER",
+    "other": "%1 MEMBERS"
+  },
+  "section.teams": {
+    "one": "%1 TEAM",
+    "other": "%1 TEAMS"
+  },
+  "status.loading": "Fetching Liquipedia data...",
+  "status.emptyPhase": "No tournaments in this category for current filters.",
+  "status.emptyFollowed": "No starred tournaments yet. Click the star icon to follow an event.",
+  "status.tbd": "Points table not posted yet — matches have not concluded.",
+  "status.error": "Could not load data from Liquipedia.",
+  "status.updatedJustNow": "Updated just now",
+  "status.updatedMinutes": {
+    "one": "Updated %1m ago",
+    "other": "Updated %1m ago"
+  },
+  "status.autoOff": "On-demand",
+  "status.autoOn": "Auto %1m",
+  "action.follow": "Star event (S)",
+  "action.unfollow": "Unstar event (S)",
+  "action.refresh": "Refresh (R)",
+  "action.openWiki": "Open on Liquipedia (O)",
+  "action.back": "Back to tournament (Esc)",
+  "action.openTeamWiki": "Open team page (O)",
+  "team.noLineup": "Lineup not listed on Liquipedia yet.",
+  "team.participating": "Participating",
+  "source.liquipedia": "Source: Liquipedia"
+}
