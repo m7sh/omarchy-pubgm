@@ -11,6 +11,8 @@ BarWidget {
   // Null means follow live starred-event activity; boolean overrides for preview.
   property var activeOverride: null
 
+  readonly property bool vertical: root.bar ? root.bar.vertical === true : false
+  readonly property int barSize: root.bar ? root.bar.barSize : Style.bar.sizeHorizontal
   readonly property bool panelOpened: panelLoader.item ? panelLoader.item.opened === true : false
   readonly property int followedCount: panelLoader.item ? panelLoader.item.followedCount : 0
   readonly property int followedOngoingCount: panelLoader.item ? panelLoader.item.followedOngoingCount : 0

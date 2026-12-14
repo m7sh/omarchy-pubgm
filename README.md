@@ -17,11 +17,30 @@ An [Omarchy](https://omarchy.org/) shell bar widget and keyboard-driven panel fo
 omarchy plugin add https://github.com/m7sh/omarchy-pubgm --enable
 ```
 
-Or add it manually to your bar:
+Or place it explicitly on a bar section:
 
 ```bash
 omarchy bar put mush.pubgm --section right
 ```
+
+## Removal
+
+```bash
+omarchy plugin remove mush.pubgm --yes
+```
+
+To also remove cached tournament data and saved starred events:
+
+```bash
+rm -rf ~/.cache/omarchy/mush.pubgm ~/.local/state/omarchy/mush.pubgm-follows.json
+```
+
+## Dependencies
+
+- **Omarchy Shell (`omarchy-shell`)** 4.5 / 4.6+ (Quickshell)
+- **`python3`** (standard library only — used by `scripts/pubgm_fetch.py` to fetch and parse tournament data)
+- **`xdg-open`** (optional — used when pressing `O` or clicking the external link button to open Liquipedia pages)
+- **Network access** to `https://liquipedia.net/pubgmobile/api.php` and `https://liquipedia.net/commons/images/`
 
 ## Keyboard Shortcuts
 
